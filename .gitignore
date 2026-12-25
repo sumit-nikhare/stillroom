@@ -1,7 +1,18 @@
-.venv/
-data/
+# Model weights: never commit
+*.gguf
+*.safetensors
+*.ckpt
+*.part
 models/
-*.log
-__pycache__/
+
+# Compiled engine and build output
+App/Resources/bin/*
+!App/Resources/bin/.gitkeep
+build/
+.build/
+DerivedData/
+*.dmg
+*.xcuserstate
+xcuserdata/
+
 .DS_Store
-test-artifacts/

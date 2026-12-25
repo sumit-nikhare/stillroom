@@ -1,0 +1,96 @@
+;; Seatbelt profile for the sd-server sidecar.
+;;
+;; Everything is denied unless listed here. The engine can answer HTTP on one
+;; loopback port, use the GPU, read model files and write to its temp folder.
+;; It cannot open any outbound connection, not even to loopback.
+;;
+;; Seatbelt matches real paths, so resolve symlinks in every parameter first:
+;;   ENGINE  sd-server executable
+;;   BUNDLE  app bundle (or App/Resources in a source checkout)
+;;   MODELS  vault models/ folder
+;;   TMP     vault tmp/ folder
+;;   HOME    user's home folder
+;;   PORT    loopback port to listen on
+;;
+;; When rules overlap, the last matching rule wins.
+
+(version 1)
+(deny default)
+
+;; --- Process ---------------------------------------------------------------
+(allow process-exec (literal (param "ENGINE")))
+(deny process-fork)
+(allow process-info* (target self))
+(allow signal (target self))
+(allow sysctl-read)
+
+;; --- Network ---------------------------------------------------------------
+;; Seatbelt spells loopback "localhost".
+;;
+;; Known limit: macOS accepts a bind to 0.0.0.0 on PORT under this rule (other
+;; ports are refused). The profile alone therefore does not guarantee a
+;; loopback-only listener. The launcher must pass --listen-ip 127.0.0.1, check
+;; the real listening address after launch, and stop the engine if it differs.
+(deny network*)
+(allow network-bind (local ip (string-append "localhost:" (param "PORT"))))
+(allow network-inbound (local ip (string-append "localhost:" (param "PORT"))))
+(deny network-outbound)
+
+;; --- Files: read -----------------------------------------------------------
+;; Resolving a path needs metadata for each parent folder, not its contents.
+(allow file-read-metadata
+  (path-ancestors (param "ENGINE"))
+  (path-ancestors (param "BUNDLE"))
+  (path-ancestors (param "MODELS"))
+  (path-ancestors (param "TMP"))
+  (literal "/tmp") (literal "/var") (literal "/etc") (literal "/private/etc/localtime"))
+(allow file-read*
+  (literal "/")
+  (subpath "/System")
+  (subpath "/usr")
+  (subpath "/Library")
+  (subpath "/private/var/db/dyld")
+  (literal "/dev/null")
+  (literal "/dev/random")
+  (literal "/dev/urandom"))
+
+;; Already denied by default. Listed so that a later edit to the rules above
+;; cannot expose them. These come before the vault rules because a user may
+;; choose to keep the vault inside one of these folders.
+(deny file-read-data
+  (subpath (string-append (param "HOME") "/Desktop"))
+  (subpath (string-append (param "HOME") "/Documents"))
+  (subpath (string-append (param "HOME") "/Downloads"))
+  (subpath (string-append (param "HOME") "/.ssh"))
+  (subpath (string-append (param "HOME") "/.aws"))
+  (subpath (string-append (param "HOME") "/Library/Safari"))
+  (subpath (string-append (param "HOME") "/Library/Cookies"))
+  (subpath (string-append (param "HOME") "/Library/Keychains"))
+  (subpath (string-append (param "HOME") "/Library/Application Support/Google"))
+  (subpath (string-append (param "HOME") "/Library/Application Support/Firefox"))
+  (subpath (string-append (param "HOME") "/Library/Application Support/BraveSoftware"))
+  (subpath (string-append (param "HOME") "/Library/Application Support/Microsoft Edge"))
+  (subpath (string-append (param "HOME") "/Library/Application Support/Arc")))
+
+(allow file-read* file-map-executable (literal (param "ENGINE")))
+(allow file-read*
+  (subpath (param "BUNDLE"))
+  (subpath (param "MODELS"))
+  (subpath (param "TMP")))
+
+;; --- Files: write ----------------------------------------------------------
+(allow file-write* (subpath (param "TMP")))
+(allow file-write-data (literal "/dev/null"))
+
+;; --- GPU -------------------------------------------------------------------
+(allow file-map-executable
+  (subpath "/System")
+  (subpath "/usr/lib")
+  (subpath "/Library/GPUBundles"))
+(allow mach-lookup
+  (global-name "com.apple.MTLCompilerService")
+  (xpc-service-name "com.apple.MTLCompilerService"))
+(allow iokit-open
+  (iokit-user-client-class "AGXDeviceUserClient")
+  (iokit-user-client-class "IOSurfaceRootUserClient"))
+(allow iokit-get-properties)
